@@ -1,0 +1,803 @@
+<!DOCTYPE html>
+<html lang="zh-TW" class="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>369號賭徒紀錄簿</title>
+  <meta name="theme-color" content="#020617" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="369號賭徒紀錄簿" />
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+  <script>
+    tailwind.config = {
+      darkMode: 'class',
+      theme: {
+        extend: {
+          colors: {
+            gain: '#f43f5e',
+            loss: '#10b981',
+          }
+        }
+      }
+    }
+  </script>
+  <style>
+    body {
+      background-color: #020617;
+      color: #f8fafc;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Noto Sans TC", sans-serif;
+      -webkit-tap-highlight-color: transparent;
+    }
+    .glass {
+      background: rgba(15, 23, 42, 0.85);
+      backdrop-filter: blur(12px);
+      border: 1px solid rgba(51, 65, 85, 0.6);
+    }
+    input[type="number"]::-webkit-inner-spin-button,
+    input[type="number"]::-webkit-outer-spin-button {
+      -webkit-appearance: none;
+      margin: 0;
+    }
+    .hide-scrollbar::-webkit-scrollbar { display: none; }
+    .hide-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
+  </style>
+</head>
+<body class="pb-24 min-h-screen">
+
+  <!-- Header -->
+  <header class="sticky top-0 z-30 glass border-b border-slate-800/80 px-4 py-3 flex items-center justify-between">
+    <div class="flex items-center gap-2.5">
+      <div class="w-9 h-9 rounded-xl bg-gradient-to-br from-rose-500 to-amber-500 flex items-center justify-center text-lg shadow-lg shadow-rose-950/50">
+        🀄
+      </div>
+      <div>
+        <h1 class="text-base font-bold tracking-wide text-slate-100 leading-tight">369號賭徒紀錄簿</h1>
+        <p id="syncStatus" class="text-[11px] text-amber-400 flex items-center gap-1">
+          <span class="w-1.5 h-1.5 rounded-full bg-amber-400 animate-pulse"></span> 連線雲端中...
+        </p>
+      </div>
+    </div>
+    <button onclick="switchTab('record')" class="text-xs bg-rose-600 hover:bg-rose-500 active:scale-95 transition text-white font-medium px-3 py-1.5 rounded-lg">
+      ＋ 記一局
+    </button>
+  </header>
+
+  <!-- Main Content -->
+  <main class="max-w-lg mx-auto px-4 pt-4 space-y-4">
+
+    <!-- TAB 1: 記帳 (Record) -->
+    <section id="tab-record" class="space-y-4">
+      <div class="glass rounded-2xl p-4 space-y-3">
+        <div class="flex items-center justify-between">
+          <h2 class="text-sm font-semibold text-slate-200">開局設定</h2>
+          <button onclick="fillLastLineup()" class="text-[11px] text-sky-400 hover:text-sky-300 bg-sky-950/50 border border-sky-800/50 px-2.5 py-1 rounded-md">
+            帶入上局陣容
+          </button>
+        </div>
+        <div class="grid grid-cols-3 gap-2.5">
+          <div>
+            <label class="block text-[11px] text-slate-400 mb-1">日期</label>
+            <input type="date" id="recDate" class="w-full bg-slate-900 border border-slate-700 rounded-lg px-2 py-2 text-xs text-slate-100 focus:outline-none focus:border-rose-500" />
+          </div>
+          <div>
+            <label class="block text-[11px] text-slate-400 mb-1">每底 (元)</label>
+            <input type="number" id="recBase" value="100" class="w-full bg-slate-900 border border-slate-700 rounded-lg px-2.5 py-2 text-sm font-semibold text-slate-100 text-center focus:outline-none focus:border-rose-500" />
+          </div>
+          <div>
+            <label class="block text-[11px] text-slate-400 mb-1">每台 (元)</label>
+            <input type="number" id="recTai" value="20" class="w-full bg-slate-900 border border-slate-700 rounded-lg px-2.5 py-2 text-sm font-semibold text-slate-100 text-center focus:outline-none focus:border-rose-500" />
+          </div>
+        </div>
+      </div>
+
+      <!-- 4 Players Form -->
+      <div id="playerInputsContainer" class="space-y-3"></div>
+
+      <!-- Zero-Sum Validation & Submit -->
+      <div class="glass rounded-2xl p-4 space-y-3 border-slate-700/80">
+        <div class="flex items-center justify-between text-sm">
+          <span class="text-slate-400">四家加總檢核</span>
+          <span id="sumCheckText" class="font-bold text-emerald-400">0（平衡 ✓）</span>
+        </div>
+        <button id="saveBtn" onclick="saveMatch()" disabled class="w-full py-3 rounded-xl font-bold text-sm transition bg-slate-800 text-slate-500 cursor-not-allowed">
+          儲存本局紀錄
+        </button>
+      </div>
+    </section>
+
+    <!-- TAB 2: 圖表戰績 (Stats) -->
+    <section id="tab-stats" class="hidden space-y-4">
+      <!-- Filter -->
+      <div class="flex items-center gap-2 overflow-x-auto hide-scrollbar pb-1">
+        <button onclick="setStatsFilter('all')" id="filter-all" class="filter-btn shrink-0 px-3 py-1.5 rounded-lg text-xs font-medium bg-rose-600 text-white">歷史總計</button>
+        <input type="month" id="filterMonth" onchange="setStatsFilter('month')" class="bg-slate-900 border border-slate-700 text-slate-200 text-xs rounded-lg px-2.5 py-1.5 focus:outline-none focus:border-rose-500" />
+      </div>
+
+      <!-- Hall of Fame -->
+      <div class="glass rounded-2xl p-4 space-y-3">
+        <h2 class="text-sm font-bold text-amber-400 flex items-center gap-1.5">🏆 最高紀錄殿堂</h2>
+        <div id="hallOfFameGrid" class="grid grid-cols-2 gap-2.5 text-xs"></div>
+      </div>
+
+      <!-- Total Comparison Bar Chart -->
+      <div class="glass rounded-2xl p-4 space-y-2">
+        <div class="flex items-center justify-between">
+          <h2 class="text-sm font-semibold text-slate-200">總戰績排行（紅賺綠賠）</h2>
+          <span id="statsPeriodLabel" class="text-[11px] text-slate-400">歷史總計</span>
+        </div>
+        <div class="h-56 relative">
+          <canvas id="totalBarChart"></canvas>
+        </div>
+      </div>
+
+      <!-- Cumulative Trend Line Chart -->
+      <div class="glass rounded-2xl p-4 space-y-2">
+        <h2 class="text-sm font-semibold text-slate-200">個人累計輸贏曲線</h2>
+        <div class="h-56 relative">
+          <canvas id="trendLineChart"></canvas>
+        </div>
+      </div>
+
+      <!-- Angry Chart & Wall -->
+      <div class="glass rounded-2xl p-4 space-y-3">
+        <h2 class="text-sm font-semibold text-orange-400">🔥 生氣次數排行榜</h2>
+        <div class="h-44 relative">
+          <canvas id="angryBarChart"></canvas>
+        </div>
+        <div id="angryWall" class="space-y-2 pt-2 border-t border-slate-800/80 max-h-48 overflow-y-auto"></div>
+      </div>
+
+      <!-- Appeal Chart & Wall -->
+      <div class="glass rounded-2xl p-4 space-y-3">
+        <h2 class="text-sm font-semibold text-purple-400">⚖️ 上訴次數排行榜（硬要凹）</h2>
+        <div class="h-44 relative">
+          <canvas id="appealBarChart"></canvas>
+        </div>
+        <div id="appealWall" class="space-y-2 pt-2 border-t border-slate-800/80 max-h-48 overflow-y-auto"></div>
+      </div>
+    </section>
+
+    <!-- TAB 3: 歷史紀錄 (History) -->
+    <section id="tab-history" class="hidden space-y-3">
+      <div class="flex items-center justify-between">
+        <h2 class="text-sm font-semibold text-slate-200">歷史對局明細</h2>
+        <span id="historyCount" class="text-xs text-slate-400">共 0 局</span>
+      </div>
+      <div id="historyList" class="space-y-3"></div>
+    </section>
+
+    <!-- TAB 4: 玩家管理 (Players) -->
+    <section id="tab-players" class="hidden space-y-4">
+      <div class="glass rounded-2xl p-4 space-y-3">
+        <h2 class="text-sm font-semibold text-slate-200">新增牌咖</h2>
+        <div class="flex gap-2">
+          <input type="text" id="newPlayerName" placeholder="輸入玩家名稱..." class="flex-1 bg-slate-900 border border-slate-700 rounded-xl px-3 py-2 text-sm text-slate-100 focus:outline-none focus:border-rose-500" />
+          <button onclick="addPlayer()" class="bg-rose-600 hover:bg-rose-500 text-white text-sm font-medium px-4 py-2 rounded-xl shrink-0">新增</button>
+        </div>
+        <p class="text-[11px] text-slate-400">※ 名稱無鎖定，點擊下方名稱可直接編輯並同步更新所有圖表。</p>
+      </div>
+      <div id="playersList" class="space-y-2.5"></div>
+    </section>
+
+  </main>
+
+  <!-- Toast Notification -->
+  <div id="toast" class="fixed top-16 left-1/2 -translate-x-1/2 z-50 bg-slate-800 border border-slate-600 text-white text-xs font-medium px-4 py-2.5 rounded-full shadow-xl opacity-0 pointer-events-none transition-all duration-300"></div>
+
+  <!-- Bottom Navigation -->
+  <nav class="fixed bottom-0 left-0 right-0 z-30 glass border-t border-slate-800/80 pb-safe">
+    <div class="max-w-lg mx-auto grid grid-cols-4 h-16">
+      <button onclick="switchTab('record')" id="nav-record" class="nav-btn flex flex-col items-center justify-center gap-1 text-rose-400">
+        <span class="text-lg leading-none">✍️</span>
+        <span class="text-[10px] font-medium">記帳</span>
+      </button>
+      <button onclick="switchTab('stats')" id="nav-stats" class="nav-btn flex flex-col items-center justify-center gap-1 text-slate-400">
+        <span class="text-lg leading-none">📊</span>
+        <span class="text-[10px] font-medium">戰績</span>
+      </button>
+      <button onclick="switchTab('history')" id="nav-history" class="nav-btn flex flex-col items-center justify-center gap-1 text-slate-400">
+        <span class="text-lg leading-none">📜</span>
+        <span class="text-[10px] font-medium">歷史</span>
+      </button>
+      <button onclick="switchTab('players')" id="nav-players" class="nav-btn flex flex-col items-center justify-center gap-1 text-slate-400">
+        <span class="text-lg leading-none">👥</span>
+        <span class="text-[10px] font-medium">玩家</span>
+      </button>
+    </div>
+  </nav>
+
+  <!-- Firebase SDK & App Logic -->
+  <script type="module">
+    import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
+    import {
+      getFirestore, collection, doc, setDoc, addDoc, updateDoc, deleteDoc, onSnapshot, query, orderBy, getDocs
+    } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
+
+    const firebaseConfig = {
+      apiKey: "AIzaSyAyVqz3NwPvaKr5xm_dtAsrmymg5KCd_tM",
+      authDomain: "majun369-a9fc6.firebaseapp.com",
+      projectId: "majun369-a9fc6",
+      storageBucket: "majun369-a9fc6.firebasestorage.app",
+      messagingSenderId: "1090155285692",
+      appId: "1:1090155285692:web:c70116a728183f509bd4b9"
+    };
+
+    const app = initializeApp(firebaseConfig);
+    const db = getFirestore(app);
+
+    const PALETTE = ['#f43f5e', '#38bdf8', '#fbbf24', '#a78bfa', '#34d399', '#fb923c', '#e879f9', '#60a5fa'];
+
+    let players = [];
+    let matches = [];
+    let currentTab = 'record';
+    let statsFilter = 'all';
+    let charts = {};
+
+    // Init UI Date
+    const today = new Date().toISOString().split('T')[0];
+    document.getElementById('recDate').value = today;
+    document.getElementById('filterMonth').value = today.slice(0, 7);
+
+    // Sync Status Helper
+    function setSyncStatus(text, colorClass) {
+      const el = document.getElementById('syncStatus');
+      const dotColor = colorClass.replace('text-', 'bg-');
+      el.className = `text-[11px] flex items-center gap-1 ${colorClass}`;
+      el.innerHTML = `<span class="w-1.5 h-1.5 rounded-full ${dotColor}"></span> ${text}`;
+    }
+
+    // Seed initial demo data if Firestore is completely empty
+    async function seedIfEmpty() {
+      const pSnap = await getDocs(collection(db, "players"));
+      if (pSnap.empty) {
+        const defaults = [
+          { id: 'p1', name: '阿明', color: PALETTE[0] },
+          { id: 'p2', name: '冠廷', color: PALETTE[1] },
+          { id: 'p3', name: '小美', color: PALETTE[2] },
+          { id: 'p4', name: '老王', color: PALETTE[3] }
+        ];
+        for (const p of defaults) {
+          await setDoc(doc(db, "players", p.id), { name: p.name, color: p.color, createdAt: Date.now() });
+        }
+      }
+    }
+
+    // Real-time Listeners
+    seedIfEmpty().then(() => {
+      onSnapshot(query(collection(db, "players"), orderBy("createdAt", "asc")), (snap) => {
+        players = snap.docs.map(d => ({ id: d.id, ...d.data() }));
+        setSyncStatus('雲端即時同步中', 'text-emerald-400');
+        renderPlayerInputs();
+        renderPlayersList();
+        if (currentTab === 'stats') renderStats();
+        if (currentTab === 'history') renderHistory();
+      }, (err) => {
+        console.error(err);
+        setSyncStatus('連線失敗（請檢查規則）', 'text-rose-400');
+      });
+
+      onSnapshot(query(collection(db, "matches"), orderBy("date", "desc")), (snap) => {
+        matches = snap.docs.map(d => ({ id: d.id, ...d.data() }))
+          .sort((a, b) => (b.date.localeCompare(a.date)) || ((b.createdAt || 0) - (a.createdAt || 0)));
+        if (currentTab === 'stats') renderStats();
+        if (currentTab === 'history') renderHistory();
+        if (currentTab === 'players') renderPlayersList();
+      });
+    });
+
+    // Toast
+    window.showToast = function(msg) {
+      const t = document.getElementById('toast');
+      t.textContent = msg;
+      t.classList.remove('opacity-0', 'pointer-events-none');
+      setTimeout(() => t.classList.add('opacity-0', 'pointer-events-none'), 2400);
+    };
+
+    // Tab Switch
+    window.switchTab = function(tab) {
+      currentTab = tab;
+      ['record', 'stats', 'history', 'players'].forEach(t => {
+        document.getElementById(`tab-${t}`).classList.toggle('hidden', t !== tab);
+        const btn = document.getElementById(`nav-${t}`);
+        btn.classList.toggle('text-rose-400', t === tab);
+        btn.classList.toggle('text-slate-400', t !== tab);
+      });
+      if (tab === 'stats') renderStats();
+      if (tab === 'history') renderHistory();
+      if (tab === 'players') renderPlayersList();
+    };
+
+    // Record Form (4 Players)
+    let formInitialized = false;
+    function renderPlayerInputs() {
+      const container = document.getElementById('playerInputsContainer');
+      const existingSelects = Array.from(document.querySelectorAll('.p-select')).map(s => s.value);
+
+      if (formInitialized && container.children.length === 4) {
+        // Only update options to avoid losing typed numbers
+        document.querySelectorAll('.p-select').forEach((sel, idx) => {
+          const val = sel.value;
+          sel.innerHTML = players.map(p => `<option value="${p.id}">${p.name}</option>`).join('');
+          if (players.some(p => p.id === val)) sel.value = val;
+          else if (players[idx]) sel.value = players[idx].id;
+        });
+        return;
+      }
+
+      container.innerHTML = '';
+      for (let i = 0; i < 4; i++) {
+        const defaultId = existingSelects[i] || (players[i] ? players[i].id : '');
+        const card = document.createElement('div');
+        card.className = 'glass rounded-2xl p-3.5 space-y-2.5';
+        card.innerHTML = `
+          <div class="flex items-center gap-2">
+            <select class="p-select flex-1 bg-slate-900 border border-slate-700 rounded-lg px-2.5 py-2 text-sm font-medium text-slate-100 focus:outline-none focus:border-rose-500">
+              ${players.map(p => `<option value="${p.id}" ${p.id === defaultId ? 'selected' : ''}>${p.name}</option>`).join('')}
+            </select>
+            <button type="button" onclick="toggleSign(${i})" class="w-9 h-9 rounded-lg bg-slate-800 border border-slate-700 text-xs font-bold text-slate-200 active:scale-95">±</button>
+            <input type="number" id="amt-${i}" placeholder="金額" oninput="checkZeroSum()" class="p-amt w-24 bg-slate-900 border border-slate-700 rounded-lg px-2.5 py-2 text-sm font-bold text-right text-slate-100 focus:outline-none focus:border-rose-500" />
+          </div>
+          <div class="flex items-center gap-2">
+            <button type="button" id="angry-btn-${i}" onclick="toggleFlag(${i}, 'angry')" class="flex-1 py-1.5 rounded-lg text-xs font-medium border border-slate-700 bg-slate-900/80 text-slate-400 transition">
+              🔥 今天生氣
+            </button>
+            <button type="button" id="appeal-btn-${i}" onclick="toggleFlag(${i}, 'appeal')" class="flex-1 py-1.5 rounded-lg text-xs font-medium border border-slate-700 bg-slate-900/80 text-slate-400 transition">
+              ⚖️ 上訴(凹牌)
+            </button>
+          </div>
+          <input type="text" id="angry-note-${i}" placeholder="生氣原因備註（選填）" class="hidden w-full bg-orange-950/30 border border-orange-800/50 rounded-lg px-2.5 py-1.5 text-xs text-orange-100 placeholder-orange-400/50 focus:outline-none" />
+          <input type="text" id="appeal-note-${i}" placeholder="上訴原因備註（選填）" class="hidden w-full bg-purple-950/30 border border-purple-800/50 rounded-lg px-2.5 py-1.5 text-xs text-purple-100 placeholder-purple-400/50 focus:outline-none" />
+        `;
+        container.appendChild(card);
+      }
+      formInitialized = true;
+      checkZeroSum();
+    }
+
+    window.toggleSign = function(idx) {
+      const inp = document.getElementById(`amt-${idx}`);
+      if (!inp.value) return;
+      inp.value = -parseInt(inp.value, 10);
+      checkZeroSum();
+    };
+
+    window.toggleFlag = function(idx, type) {
+      const btn = document.getElementById(`${type}-btn-${idx}`);
+      const note = document.getElementById(`${type}-note-${idx}`);
+      const active = btn.dataset.active === 'true';
+      btn.dataset.active = (!active).toString();
+      if (!active) {
+        if (type === 'angry') btn.className = 'flex-1 py-1.5 rounded-lg text-xs font-bold border border-orange-500 bg-orange-600/30 text-orange-300 transition';
+        else btn.className = 'flex-1 py-1.5 rounded-lg text-xs font-bold border border-purple-500 bg-purple-600/30 text-purple-300 transition';
+        note.classList.remove('hidden');
+      } else {
+        btn.className = 'flex-1 py-1.5 rounded-lg text-xs font-medium border border-slate-700 bg-slate-900/80 text-slate-400 transition';
+        note.classList.add('hidden');
+        note.value = '';
+      }
+    };
+
+    window.checkZeroSum = function() {
+      const amts = Array.from(document.querySelectorAll('.p-amt')).map(i => parseInt(i.value || '0', 10));
+      const anyFilled = Array.from(document.querySelectorAll('.p-amt')).some(i => i.value !== '');
+      const sum = amts.reduce((a, b) => a + b, 0);
+      const txt = document.getElementById('sumCheckText');
+      const btn = document.getElementById('saveBtn');
+
+      if (!anyFilled) {
+        txt.textContent = '請輸入四家金額';
+        txt.className = 'font-medium text-slate-400';
+        btn.disabled = true;
+        btn.className = 'w-full py-3 rounded-xl font-bold text-sm transition bg-slate-800 text-slate-500 cursor-not-allowed';
+        return;
+      }
+
+      if (sum === 0) {
+        txt.textContent = '0（平衡 ✓）';
+        txt.className = 'font-bold text-emerald-400';
+        btn.disabled = false;
+        btn.className = 'w-full py-3 rounded-xl font-bold text-sm transition bg-rose-600 hover:bg-rose-500 active:scale-[0.98] text-white shadow-lg shadow-rose-950/60';
+      } else {
+        txt.textContent = `${sum > 0 ? '+' : ''}${sum}（不平衡！差 ${Math.abs(sum)}）`;
+        txt.className = 'font-bold text-rose-400';
+        btn.disabled = true;
+        btn.className = 'w-full py-3 rounded-xl font-bold text-sm transition bg-slate-800 text-slate-500 cursor-not-allowed';
+      }
+    };
+
+    window.fillLastLineup = function() {
+      if (!matches.length) return showToast('尚無歷史紀錄可帶入');
+      const last = matches[0];
+      document.getElementById('recBase').value = last.base || 100;
+      document.getElementById('recTai').value = last.tai || 20;
+      const sels = document.querySelectorAll('.p-select');
+      last.entries.forEach((e, i) => {
+        if (sels[i] && players.some(p => p.id === e.playerId)) sels[i].value = e.playerId;
+      });
+      showToast('已帶入上一局陣容與底台');
+    };
+
+    window.saveMatch = async function() {
+      const sels = Array.from(document.querySelectorAll('.p-select')).map(s => s.value);
+      if (new Set(sels).size !== 4) {
+        return showToast('⚠️ 四位玩家不能重複喔！');
+      }
+      const date = document.getElementById('recDate').value || today;
+      const base = parseInt(document.getElementById('recBase').value || '100', 10);
+      const tai = parseInt(document.getElementById('recTai').value || '20', 10);
+
+      const entries = sels.map((playerId, i) => ({
+        playerId,
+        amount: parseInt(document.getElementById(`amt-${i}`).value || '0', 10),
+        angry: document.getElementById(`angry-btn-${i}`).dataset.active === 'true',
+        angryNote: document.getElementById(`angry-note-${i}`).value.trim(),
+        appeal: document.getElementById(`appeal-btn-${i}`).dataset.active === 'true',
+        appealNote: document.getElementById(`appeal-note-${i}`).value.trim(),
+      }));
+
+      try {
+        document.getElementById('saveBtn').disabled = true;
+        document.getElementById('saveBtn').textContent = '同步儲存中...';
+        await addDoc(collection(db, "matches"), {
+          date, base, tai, entries, createdAt: Date.now()
+        });
+        showToast('✅ 已同步儲存到雲端！');
+        // Reset inputs
+        for (let i = 0; i < 4; i++) {
+          document.getElementById(`amt-${i}`).value = '';
+          ['angry', 'appeal'].forEach(t => {
+            const btn = document.getElementById(`${t}-btn-${i}`);
+            btn.dataset.active = 'false';
+            btn.className = 'flex-1 py-1.5 rounded-lg text-xs font-medium border border-slate-700 bg-slate-900/80 text-slate-400 transition';
+            const note = document.getElementById(`${t}-note-${i}`);
+            note.classList.add('hidden');
+            note.value = '';
+          });
+        }
+        document.getElementById('saveBtn').textContent = '儲存本局紀錄';
+        checkZeroSum();
+        switchTab('history');
+      } catch (e) {
+        console.error(e);
+        showToast('❌ 儲存失敗，請確認網路與權限');
+        document.getElementById('saveBtn').textContent = '儲存本局紀錄';
+        checkZeroSum();
+      }
+    };
+
+    // Players Management
+    window.addPlayer = async function() {
+      const inp = document.getElementById('newPlayerName');
+      const name = inp.value.trim();
+      if (!name) return;
+      const color = PALETTE[players.length % PALETTE.length];
+      await addDoc(collection(db, "players"), { name, color, createdAt: Date.now() });
+      inp.value = '';
+      showToast(`已新增牌咖：${name}`);
+    };
+
+    window.renamePlayer = async function(id, oldName) {
+      const newName = prompt('修改玩家名稱（將同步更新所有歷史紀錄）：', oldName);
+      if (!newName || !newName.trim() || newName.trim() === oldName) return;
+      await updateDoc(doc(db, "players", id), { name: newName.trim() });
+      showToast('已更新名稱');
+    };
+
+    function getPlayerName(id) {
+      const p = players.find(x => x.id === id);
+      return p ? p.name : '未知';
+    }
+    function getPlayerColor(id) {
+      const p = players.find(x => x.id === id);
+      return p ? p.color : '#94a3b8';
+    }
+
+    // Dynamic Titles
+    function computeBadges() {
+      const stat = {};
+      players.forEach(p => stat[p.id] = { total: 0, angry: 0, appeal: 0, games: 0, wins: 0 });
+      matches.forEach(m => {
+        m.entries.forEach(e => {
+          if (!stat[e.playerId]) return;
+          stat[e.playerId].total += e.amount;
+          stat[e.playerId].games += 1;
+          if (e.amount > 0) stat[e.playerId].wins += 1;
+          if (e.angry) stat[e.playerId].angry += 1;
+          if (e.appeal) stat[e.playerId].appeal += 1;
+        });
+      });
+
+      const badges = {};
+      players.forEach(p => badges[p.id] = []);
+      const ids = players.map(p => p.id);
+      if (!matches.length || !ids.length) return badges;
+
+      const maxTotal = Math.max(...ids.map(id => stat[id].total));
+      const minTotal = Math.min(...ids.map(id => stat[id].total));
+      const maxAngry = Math.max(...ids.map(id => stat[id].angry));
+      const maxAppeal = Math.max(...ids.map(id => stat[id].appeal));
+
+      ids.forEach(id => {
+        if (maxTotal > 0 && stat[id].total === maxTotal) badges[id].push({ text: '👑 雀神本神', cls: 'bg-amber-500/20 text-amber-300 border-amber-500/40' });
+        if (minTotal < 0 && stat[id].total === minTotal) badges[id].push({ text: '💸 牌桌慈善家', cls: 'bg-emerald-500/20 text-emerald-300 border-emerald-500/40' });
+        if (maxAngry > 0 && stat[id].angry === maxAngry) badges[id].push({ text: '🔥 火焰戰神', cls: 'bg-orange-500/20 text-orange-300 border-orange-500/40' });
+        if (maxAppeal > 0 && stat[id].appeal === maxAppeal) badges[id].push({ text: '⚖️ 上訴王', cls: 'bg-purple-500/20 text-purple-300 border-purple-500/40' });
+      });
+      return badges;
+    }
+
+    function computeNemesis(playerId) {
+      const vs = {};
+      matches.forEach(m => {
+        const me = m.entries.find(e => e.playerId === playerId);
+        if (!me) return;
+        m.entries.forEach(other => {
+          if (other.playerId === playerId) return;
+          if (!vs[other.playerId]) vs[other.playerId] = { net: 0, games: 0 };
+          vs[other.playerId].net += me.amount;
+          vs[other.playerId].games += 1;
+        });
+      });
+      const arr = Object.entries(vs).map(([id, d]) => ({ id, name: getPlayerName(id), net: d.net, games: d.games }));
+      if (!arr.length) return null;
+      arr.sort((a, b) => b.net - a.net);
+      return { god: arr[0], nemesis: arr[arr.length - 1] };
+    }
+
+    function renderPlayersList() {
+      const list = document.getElementById('playersList');
+      const badges = computeBadges();
+      list.innerHTML = players.map(p => {
+        const bHtml = (badges[p.id] || []).map(b => `<span class="text-[10px] px-1.5 py-0.5 rounded border ${b.cls}">${b.text}</span>`).join('');
+        const rel = computeNemesis(p.id);
+        const relHtml = rel
+          ? `<div class="mt-2 pt-2 border-t border-slate-800/80 grid grid-cols-2 gap-2 text-[11px]">
+               <div class="bg-rose-950/30 border border-rose-900/40 rounded-lg px-2 py-1">
+                 <span class="text-slate-400">財神爺：</span><span class="text-rose-300 font-semibold">${rel.god.name}</span>
+               </div>
+               <div class="bg-emerald-950/30 border border-emerald-900/40 rounded-lg px-2 py-1">
+                 <span class="text-slate-400">宿敵：</span><span class="text-emerald-300 font-semibold">${rel.nemesis.name}</span>
+               </div>
+             </div>`
+          : '';
+        return `
+          <div class="glass rounded-2xl p-3.5">
+            <div class="flex items-center justify-between gap-2">
+              <div class="flex items-center gap-3">
+                <div class="w-9 h-9 rounded-full flex items-center justify-center font-bold text-slate-950 text-sm shrink-0" style="background:${p.color}">
+                  ${p.name.slice(0, 1)}
+                </div>
+                <div>
+                  <div class="flex items-center flex-wrap gap-1.5">
+                    <span class="font-bold text-sm text-slate-100">${p.name}</span>
+                    ${bHtml}
+                  </div>
+                </div>
+              </div>
+              <button onclick="renamePlayer('${p.id}', '${p.name}')" class="text-xs text-slate-300 bg-slate-800 hover:bg-slate-700 px-2.5 py-1.5 rounded-lg">編輯</button>
+            </div>
+            ${relHtml}
+          </div>
+        `;
+      }).join('');
+    }
+
+    // History
+    window.copyReport = function(id) {
+      const m = matches.find(x => x.id === id);
+      if (!m) return;
+      let txt = `🀄【369號賭徒紀錄簿】\n📅 ${m.date}（${m.base}/${m.tai}）\n----------------\n`;
+      m.entries.forEach(e => {
+        const sign = e.amount > 0 ? '+' : '';
+        txt += `${getPlayerName(e.playerId)}：${sign}${e.amount}`;
+        if (e.angry) txt += ` 🔥生氣${e.angryNote ? `(${e.angryNote})` : ''}`;
+        if (e.appeal) txt += ` ⚖️上訴${e.appealNote ? `(${e.appealNote})` : ''}`;
+        txt += `\n`;
+      });
+      navigator.clipboard.writeText(txt).then(() => showToast('📋 已複製 LINE 戰報文字！'));
+    };
+
+    window.deleteMatch = async function(id) {
+      if (!confirm('確定要刪除這局紀錄嗎？（所有人畫面會同步刪除）')) return;
+      await deleteDoc(doc(db, "matches", id));
+      showToast('已刪除對局');
+    };
+
+    function renderHistory() {
+      const list = document.getElementById('historyList');
+      document.getElementById('historyCount').textContent = `共 ${matches.length} 局`;
+      if (!matches.length) {
+        list.innerHTML = `<div class="glass rounded-2xl p-8 text-center text-sm text-slate-500">還沒有任何對局紀錄，去「記帳」新增第一局吧！</div>`;
+        return;
+      }
+      list.innerHTML = matches.map(m => `
+        <div class="glass rounded-2xl p-3.5 space-y-2.5">
+          <div class="flex items-center justify-between">
+            <div class="flex items-center gap-2">
+              <span class="text-xs font-semibold text-slate-200">${m.date}</span>
+              <span class="text-[10px] bg-slate-800 text-slate-300 px-2 py-0.5 rounded">${m.base}/${m.tai}</span>
+            </div>
+            <div class="flex items-center gap-2">
+              <button onclick="copyReport('${m.id}')" class="text-[11px] text-sky-400 hover:text-sky-300 bg-sky-950/50 border border-sky-800/50 px-2 py-1 rounded">複製戰報</button>
+              <button onclick="deleteMatch('${m.id}')" class="text-[11px] text-slate-500 hover:text-rose-400">刪除</button>
+            </div>
+          </div>
+          <div class="grid grid-cols-2 gap-2">
+            ${m.entries.map(e => `
+              <div class="bg-slate-900/80 border border-slate-800 rounded-xl px-2.5 py-2 flex flex-col justify-between">
+                <div class="flex items-center justify-between text-xs">
+                  <span class="text-slate-200 font-medium">${getPlayerName(e.playerId)}</span>
+                  <span class="font-bold ${e.amount > 0 ? 'text-gain' : e.amount < 0 ? 'text-loss' : 'text-slate-400'}">
+                    ${e.amount > 0 ? '+' : ''}${e.amount}
+                  </span>
+                </div>
+                <div class="flex flex-wrap gap-1 mt-1">
+                  ${e.angry ? `<span class="text-[10px] text-orange-300 bg-orange-950/60 px-1.5 py-0.5 rounded">🔥 ${e.angryNote || '生氣'}</span>` : ''}
+                  ${e.appeal ? `<span class="text-[10px] text-purple-300 bg-purple-950/60 px-1.5 py-0.5 rounded">⚖️ ${e.appealNote || '上訴'}</span>` : ''}
+                </div>
+              </div>
+            `).join('')}
+          </div>
+        </div>
+      `).join('');
+    }
+
+    // Stats & Charts
+    window.setStatsFilter = function(mode) {
+      statsFilter = mode;
+      const allBtn = document.getElementById('filter-all');
+      if (mode === 'all') {
+        allBtn.className = 'filter-btn shrink-0 px-3 py-1.5 rounded-lg text-xs font-medium bg-rose-600 text-white';
+        document.getElementById('statsPeriodLabel').textContent = '歷史總計';
+      } else {
+        allBtn.className = 'filter-btn shrink-0 px-3 py-1.5 rounded-lg text-xs font-medium bg-slate-800 text-slate-300';
+        document.getElementById('statsPeriodLabel').textContent = document.getElementById('filterMonth').value;
+      }
+      renderStats();
+    };
+
+    function renderStats() {
+      const mVal = document.getElementById('filterMonth').value;
+      const filtered = statsFilter === 'all' ? matches : matches.filter(m => m.date.startsWith(mVal));
+      const chron = [...filtered].sort((a, b) => a.date.localeCompare(b.date) || (a.createdAt || 0) - (b.createdAt || 0));
+
+      const totals = {};
+      const angryCounts = {};
+      const appealCounts = {};
+      const angryNotes = [];
+      const appealNotes = [];
+      players.forEach(p => { totals[p.id] = 0; angryCounts[p.id] = 0; appealCounts[p.id] = 0; });
+
+      let maxWin = { amt: 0, name: '-', date: '' };
+      let maxLoss = { amt: 0, name: '-', date: '' };
+
+      chron.forEach(m => {
+        m.entries.forEach(e => {
+          if (totals[e.playerId] === undefined) return;
+          totals[e.playerId] += e.amount;
+          if (e.amount > maxWin.amt) maxWin = { amt: e.amount, name: getPlayerName(e.playerId), date: m.date };
+          if (e.amount < maxLoss.amt) maxLoss = { amt: e.amount, name: getPlayerName(e.playerId), date: m.date };
+          if (e.angry) {
+            angryCounts[e.playerId] += 1;
+            angryNotes.push({ date: m.date, name: getPlayerName(e.playerId), note: e.angryNote || '沒寫原因但就是氣' });
+          }
+          if (e.appeal) {
+            appealCounts[e.playerId] += 1;
+            appealNotes.push({ date: m.date, name: getPlayerName(e.playerId), note: e.appealNote || '硬要凹再打一場' });
+          }
+        });
+      });
+
+      // Hall of Fame
+      document.getElementById('hallOfFameGrid').innerHTML = `
+        <div class="bg-slate-900/90 border border-slate-800 rounded-xl p-2.5">
+          <div class="text-[10px] text-slate-400">單場最大贏錢</div>
+          <div class="text-sm font-bold text-gain mt-0.5">+${maxWin.amt}</div>
+          <div class="text-[10px] text-slate-300 mt-0.5">${maxWin.name} ${maxWin.date ? `(${maxWin.date})` : ''}</div>
+        </div>
+        <div class="bg-slate-900/90 border border-slate-800 rounded-xl p-2.5">
+          <div class="text-[10px] text-slate-400">單場最慘破產</div>
+          <div class="text-sm font-bold text-loss mt-0.5">${maxLoss.amt}</div>
+          <div class="text-[10px] text-slate-300 mt-0.5">${maxLoss.name} ${maxLoss.date ? `(${maxLoss.date})` : ''}</div>
+        </div>
+      `;
+
+      // Destroy previous charts
+      Object.values(charts).forEach(c => c && c.destroy());
+
+      const sortedPlayers = [...players].sort((a, b) => totals[b.id] - totals[a.id]);
+      const barCtx = document.getElementById('totalBarChart').getContext('2d');
+      charts.total = new Chart(barCtx, {
+        type: 'bar',
+        data: {
+          labels: sortedPlayers.map(p => p.name),
+          datasets: [{
+            data: sortedPlayers.map(p => totals[p.id]),
+            backgroundColor: sortedPlayers.map(p => totals[p.id] >= 0 ? '#f43f5e' : '#10b981'),
+            borderRadius: 6
+          }]
+        },
+        options: {
+          responsive: true, maintainAspectRatio: false,
+          plugins: { legend: { display: false } },
+          scales: {
+            x: { ticks: { color: '#cbd5e1', font: { size: 11 } }, grid: { display: false } },
+            y: { ticks: { color: '#64748b', font: { size: 10 } }, grid: { color: 'rgba(51,65,85,0.4)' } }
+          }
+        }
+      });
+
+      // Cumulative Trend Line
+      const labels = ['開局', ...chron.map(m => m.date.slice(5))];
+      const datasets = players.map(p => {
+        let acc = 0;
+        const data = [0, ...chron.map(m => {
+          const entry = m.entries.find(e => e.playerId === p.id);
+          if (entry) acc += entry.amount;
+          return acc;
+        })];
+        return {
+          label: p.name, data, borderColor: p.color, backgroundColor: p.color,
+          tension: 0.25, borderWidth: 2, pointRadius: 2
+        };
+      });
+      charts.trend = new Chart(document.getElementById('trendLineChart').getContext('2d'), {
+        type: 'line',
+        data: { labels, datasets },
+        options: {
+          responsive: true, maintainAspectRatio: false,
+          plugins: { legend: { labels: { color: '#cbd5e1', boxWidth: 10, font: { size: 11 } } } },
+          scales: {
+            x: { ticks: { color: '#64748b', font: { size: 10 } }, grid: { display: false } },
+            y: { ticks: { color: '#64748b', font: { size: 10 } }, grid: { color: 'rgba(51,65,85,0.4)' } }
+          }
+        }
+      });
+
+      // Angry Bar
+      const aSorted = [...players].sort((a, b) => angryCounts[b.id] - angryCounts[a.id]);
+      charts.angry = new Chart(document.getElementById('angryBarChart').getContext('2d'), {
+        type: 'bar',
+        data: {
+          labels: aSorted.map(p => p.name),
+          datasets: [{ data: aSorted.map(p => angryCounts[p.id]), backgroundColor: '#f97316', borderRadius: 6 }]
+        },
+        options: {
+          indexAxis: 'y', responsive: true, maintainAspectRatio: false,
+          plugins: { legend: { display: false } },
+          scales: {
+            x: { ticks: { stepSize: 1, color: '#64748b' }, grid: { color: 'rgba(51,65,85,0.3)' } },
+            y: { ticks: { color: '#cbd5e1', font: { size: 11 } }, grid: { display: false } }
+          }
+        }
+      });
+      document.getElementById('angryWall').innerHTML = angryNotes.length
+        ? angryNotes.reverse().map(n => `<div class="text-xs bg-orange-950/20 border border-orange-900/40 rounded-lg px-2.5 py-1.5"><span class="text-orange-400 font-bold">${n.name}</span> <span class="text-slate-500 text-[10px]">${n.date}</span><div class="text-slate-300 mt-0.5">${n.note}</div></div>`).join('')
+        : `<div class="text-xs text-slate-500 text-center py-2">目前大家都很有風度，沒人生氣 ✨</div>`;
+
+      // Appeal Bar
+      const apSorted = [...players].sort((a, b) => appealCounts[b.id] - appealCounts[a.id]);
+      charts.appeal = new Chart(document.getElementById('appealBarChart').getContext('2d'), {
+        type: 'bar',
+        data: {
+          labels: apSorted.map(p => p.name),
+          datasets: [{ data: apSorted.map(p => appealCounts[p.id]), backgroundColor: '#a855f7', borderRadius: 6 }]
+        },
+        options: {
+          indexAxis: 'y', responsive: true, maintainAspectRatio: false,
+          plugins: { legend: { display: false } },
+          scales: {
+            x: { ticks: { stepSize: 1, color: '#64748b' }, grid: { color: 'rgba(51,65,85,0.3)' } },
+            y: { ticks: { color: '#cbd5e1', font: { size: 11 } }, grid: { display: false } }
+          }
+        }
+      });
+      document.getElementById('appealWall').innerHTML = appealNotes.length
+        ? appealNotes.reverse().map(n => `<div class="text-xs bg-purple-950/20 border border-purple-900/40 rounded-lg px-2.5 py-1.5"><span class="text-purple-400 font-bold">${n.name}</span> <span class="text-slate-500 text-[10px]">${n.date}</span><div class="text-slate-300 mt-0.5">${n.note}</div></div>`).join('')
+        : `<div class="text-xs text-slate-500 text-center py-2">目前沒人上訴，大家都乖乖收工 👍</div>`;
+    }
+  </script>
+</body>
+</html>
