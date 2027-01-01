@@ -62,6 +62,8 @@
     #saveBtn:not(:disabled):active,header button:active{transform:translateY(3px);box-shadow:0 1px 0 #a8a293}
     input,select{color-scheme:dark}
     button:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid #f1ecdf;outline-offset:2px}
+    header.glass{padding-top:calc(env(safe-area-inset-top) + .75rem);padding-left:max(1rem,env(safe-area-inset-left));padding-right:max(1rem,env(safe-area-inset-right))}
+    #toast{margin-top:env(safe-area-inset-top)}
   </style>
 </head>
 <body class="pb-24 min-h-screen">
