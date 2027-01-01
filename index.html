@@ -123,6 +123,12 @@
         <div id="hallOfFameGrid" class="grid grid-cols-2 gap-2.5 text-xs"></div>
       </div>
 
+      <!-- Player Titles & Nemesis (Moved from Players Tab) -->
+      <div class="glass rounded-2xl p-4 space-y-3">
+        <h2 class="text-sm font-bold text-sky-400 flex items-center gap-1.5">🎖️ 牌桌稱號與宿敵</h2>
+        <div id="statsBadgesList" class="space-y-2.5"></div>
+      </div>
+
       <!-- Total Comparison Bar Chart -->
       <div class="glass rounded-2xl p-4 space-y-2">
         <div class="flex items-center justify-between">
@@ -236,6 +242,7 @@
     let currentTab = 'record';
     let statsFilter = 'all';
     let charts = {};
+    let editingMatchId = null;
 
     // Init UI Date
     const today = new Date().toISOString().split('T')[0];
@@ -318,7 +325,6 @@
       const existingSelects = Array.from(document.querySelectorAll('.p-select')).map(s => s.value);
 
       if (formInitialized && container.children.length === 4) {
-        // Only update options to avoid losing typed numbers
         document.querySelectorAll('.p-select').forEach((sel, idx) => {
           const val = sel.value;
           sel.innerHTML = players.map(p => `<option value="${p.id}">${p.name}</option>`).join('');
@@ -421,6 +427,45 @@
       showToast('已帶入上一局陣容與底台');
     };
 
+    window.editMatch = function(id) {
+      const m = matches.find(x => x.id === id);
+      if (!m) return;
+      editingMatchId = id;
+      switchTab('record');
+
+      document.getElementById('recDate').value = m.date;
+      document.getElementById('recBase').value = m.base || 100;
+      document.getElementById('recTai').value = m.tai || 20;
+
+      const sels = document.querySelectorAll('.p-select');
+      m.entries.forEach((e, i) => {
+        if (sels[i]) sels[i].value = e.playerId;
+        document.getElementById(`amt-${i}`).value = e.amount;
+
+        ['angry', 'appeal'].forEach(type => {
+          const isOn = !!e[type];
+          const btn = document.getElementById(`${type}-btn-${i}`);
+          const note = document.getElementById(`${type}-note-${i}`);
+          btn.dataset.active = isOn.toString();
+          if (isOn) {
+            btn.className = type === 'angry'
+              ? 'flex-1 py-1.5 rounded-lg text-xs font-bold border border-orange-500 bg-orange-600/30 text-orange-300 transition'
+              : 'flex-1 py-1.5 rounded-lg text-xs font-bold border border-purple-500 bg-purple-600/30 text-purple-300 transition';
+            note.classList.remove('hidden');
+            note.value = e[`${type}Note`] || '';
+          } else {
+            btn.className = 'flex-1 py-1.5 rounded-lg text-xs font-medium border border-slate-700 bg-slate-900/80 text-slate-400 transition';
+            note.classList.add('hidden');
+            note.value = '';
+          }
+        });
+      });
+
+      document.getElementById('saveBtn').textContent = '更新此局紀錄';
+      checkZeroSum();
+      showToast('✏️ 已載入紀錄，修改後請按更新');
+    };
+
     window.saveMatch = async function() {
       const sels = Array.from(document.querySelectorAll('.p-select')).map(s => s.value);
       if (new Set(sels).size !== 4) {
@@ -440,36 +485,43 @@
       }));
 
       try {
-        document.getElementById('saveBtn').disabled = true;
-        document.getElementById('saveBtn').textContent = '同步儲存中...';
-        await addDoc(collection(db, "matches"), {
-          date, base, tai, entries, createdAt: Date.now()
-        });
-        showToast('✅ 已同步儲存到雲端！');
+        const btn = document.getElementById('saveBtn');
+        btn.disabled = true;
+        btn.textContent = '同步儲存中...';
+
+        if (editingMatchId) {
+          await updateDoc(doc(db, "matches", editingMatchId), { date, base, tai, entries });
+          showToast('✅ 已更新紀錄並同步到雲端！');
+          editingMatchId = null;
+        } else {
+          await addDoc(collection(db, "matches"), { date, base, tai, entries, createdAt: Date.now() });
+          showToast('✅ 已同步儲存到雲端！');
+        }
+
         // Reset inputs
         for (let i = 0; i < 4; i++) {
           document.getElementById(`amt-${i}`).value = '';
           ['angry', 'appeal'].forEach(t => {
-            const btn = document.getElementById(`${t}-btn-${i}`);
-            btn.dataset.active = 'false';
-            btn.className = 'flex-1 py-1.5 rounded-lg text-xs font-medium border border-slate-700 bg-slate-900/80 text-slate-400 transition';
+            const b = document.getElementById(`${t}-btn-${i}`);
+            b.dataset.active = 'false';
+            b.className = 'flex-1 py-1.5 rounded-lg text-xs font-medium border border-slate-700 bg-slate-900/80 text-slate-400 transition';
             const note = document.getElementById(`${t}-note-${i}`);
             note.classList.add('hidden');
             note.value = '';
           });
         }
-        document.getElementById('saveBtn').textContent = '儲存本局紀錄';
+        btn.textContent = '儲存本局紀錄';
         checkZeroSum();
         switchTab('history');
       } catch (e) {
         console.error(e);
         showToast('❌ 儲存失敗，請確認網路與權限');
-        document.getElementById('saveBtn').textContent = '儲存本局紀錄';
+        document.getElementById('saveBtn').textContent = editingMatchId ? '更新此局紀錄' : '儲存本局紀錄';
         checkZeroSum();
       }
     };
 
-    // Players Management
+    // Players Management (Clean - only add/edit names)
     window.addPlayer = async function() {
       const inp = document.getElementById('newPlayerName');
       const name = inp.value.trim();
@@ -491,16 +543,29 @@
       const p = players.find(x => x.id === id);
       return p ? p.name : '未知';
     }
-    function getPlayerColor(id) {
-      const p = players.find(x => x.id === id);
-      return p ? p.color : '#94a3b8';
+
+    function renderPlayersList() {
+      const list = document.getElementById('playersList');
+      list.innerHTML = players.map(p => `
+        <div class="glass rounded-2xl p-3.5">
+          <div class="flex items-center justify-between gap-2">
+            <div class="flex items-center gap-3">
+              <div class="w-9 h-9 rounded-full flex items-center justify-center font-bold text-slate-950 text-sm shrink-0" style="background:${p.color}">
+                ${p.name.slice(0, 1)}
+              </div>
+              <span class="font-bold text-sm text-slate-100">${p.name}</span>
+            </div>
+            <button onclick="renamePlayer('${p.id}', '${p.name}')" class="text-xs text-slate-300 bg-slate-800 hover:bg-slate-700 px-2.5 py-1.5 rounded-lg">編輯</button>
+          </div>
+        </div>
+      `).join('');
     }
 
-    // Dynamic Titles
-    function computeBadges() {
+    // Dynamic Titles & Nemesis (Now rendered inside Stats tab)
+    function computeBadges(matchSource) {
       const stat = {};
       players.forEach(p => stat[p.id] = { total: 0, angry: 0, appeal: 0, games: 0, wins: 0 });
-      matches.forEach(m => {
+      matchSource.forEach(m => {
         m.entries.forEach(e => {
           if (!stat[e.playerId]) return;
           stat[e.playerId].total += e.amount;
@@ -514,7 +579,7 @@
       const badges = {};
       players.forEach(p => badges[p.id] = []);
       const ids = players.map(p => p.id);
-      if (!matches.length || !ids.length) return badges;
+      if (!matchSource.length || !ids.length) return badges;
 
       const maxTotal = Math.max(...ids.map(id => stat[id].total));
       const minTotal = Math.min(...ids.map(id => stat[id].total));
@@ -530,9 +595,9 @@
       return badges;
     }
 
-    function computeNemesis(playerId) {
+    function computeNemesis(playerId, matchSource) {
       const vs = {};
-      matches.forEach(m => {
+      matchSource.forEach(m => {
         const me = m.entries.find(e => e.playerId === playerId);
         if (!me) return;
         m.entries.forEach(other => {
@@ -546,44 +611,6 @@
       if (!arr.length) return null;
       arr.sort((a, b) => b.net - a.net);
       return { god: arr[0], nemesis: arr[arr.length - 1] };
-    }
-
-    function renderPlayersList() {
-      const list = document.getElementById('playersList');
-      const badges = computeBadges();
-      list.innerHTML = players.map(p => {
-        const bHtml = (badges[p.id] || []).map(b => `<span class="text-[10px] px-1.5 py-0.5 rounded border ${b.cls}">${b.text}</span>`).join('');
-        const rel = computeNemesis(p.id);
-        const relHtml = rel
-          ? `<div class="mt-2 pt-2 border-t border-slate-800/80 grid grid-cols-2 gap-2 text-[11px]">
-               <div class="bg-rose-950/30 border border-rose-900/40 rounded-lg px-2 py-1">
-                 <span class="text-slate-400">財神爺：</span><span class="text-rose-300 font-semibold">${rel.god.name}</span>
-               </div>
-               <div class="bg-emerald-950/30 border border-emerald-900/40 rounded-lg px-2 py-1">
-                 <span class="text-slate-400">宿敵：</span><span class="text-emerald-300 font-semibold">${rel.nemesis.name}</span>
-               </div>
-             </div>`
-          : '';
-        return `
-          <div class="glass rounded-2xl p-3.5">
-            <div class="flex items-center justify-between gap-2">
-              <div class="flex items-center gap-3">
-                <div class="w-9 h-9 rounded-full flex items-center justify-center font-bold text-slate-950 text-sm shrink-0" style="background:${p.color}">
-                  ${p.name.slice(0, 1)}
-                </div>
-                <div>
-                  <div class="flex items-center flex-wrap gap-1.5">
-                    <span class="font-bold text-sm text-slate-100">${p.name}</span>
-                    ${bHtml}
-                  </div>
-                </div>
-              </div>
-              <button onclick="renamePlayer('${p.id}', '${p.name}')" class="text-xs text-slate-300 bg-slate-800 hover:bg-slate-700 px-2.5 py-1.5 rounded-lg">編輯</button>
-            </div>
-            ${relHtml}
-          </div>
-        `;
-      }).join('');
     }
 
     // History
@@ -623,6 +650,7 @@
             </div>
             <div class="flex items-center gap-2">
               <button onclick="copyReport('${m.id}')" class="text-[11px] text-sky-400 hover:text-sky-300 bg-sky-950/50 border border-sky-800/50 px-2 py-1 rounded">複製戰報</button>
+              <button onclick="editMatch('${m.id}')" class="text-[11px] text-amber-400 hover:text-amber-300 bg-amber-950/50 border border-amber-800/50 px-2 py-1 rounded">編輯</button>
               <button onclick="deleteMatch('${m.id}')" class="text-[11px] text-slate-500 hover:text-rose-400">刪除</button>
             </div>
           </div>
@@ -705,6 +733,37 @@
           <div class="text-[10px] text-slate-300 mt-0.5">${maxLoss.name} ${maxLoss.date ? `(${maxLoss.date})` : ''}</div>
         </div>
       `;
+
+      // Player Titles & Nemesis inside Stats tab
+      const badges = computeBadges(filtered);
+      document.getElementById('statsBadgesList').innerHTML = players.map(p => {
+        const bHtml = (badges[p.id] || []).map(b => `<span class="text-[10px] px-1.5 py-0.5 rounded border ${b.cls}">${b.text}</span>`).join('');
+        const rel = computeNemesis(p.id, filtered);
+        const relHtml = rel
+          ? `<div class="mt-2 pt-2 border-t border-slate-800/80 grid grid-cols-2 gap-2 text-[11px]">
+               <div class="bg-rose-950/30 border border-rose-900/40 rounded-lg px-2 py-1">
+                 <span class="text-slate-400">財神爺：</span><span class="text-rose-300 font-semibold">${rel.god.name}</span>
+               </div>
+               <div class="bg-emerald-950/30 border border-emerald-900/40 rounded-lg px-2 py-1">
+                 <span class="text-slate-400">宿敵：</span><span class="text-emerald-300 font-semibold">${rel.nemesis.name}</span>
+               </div>
+             </div>`
+          : '';
+        return `
+          <div class="bg-slate-900/80 border border-slate-800 rounded-xl p-3">
+            <div class="flex items-center gap-2.5">
+              <div class="w-8 h-8 rounded-full flex items-center justify-center font-bold text-slate-950 text-xs shrink-0" style="background:${p.color}">
+                ${p.name.slice(0, 1)}
+              </div>
+              <div class="flex items-center flex-wrap gap-1.5">
+                <span class="font-bold text-sm text-slate-100">${p.name}</span>
+                ${bHtml}
+              </div>
+            </div>
+            ${relHtml}
+          </div>
+        `;
+      }).join('');
 
       // Destroy previous charts
       Object.values(charts).forEach(c => c && c.destroy());
